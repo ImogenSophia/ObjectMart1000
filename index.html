@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Receipt Maker & Archive</title>
+    <!-- Supabase JS Client -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root {
+            --bg: #000000;
+            --text: #ffffff;
+            --border: 2px solid #ffffff;
+            --paper: #ffffff;
+            --paper-text: #000000;
+            --printer-slot: #1a1a1a;
+            --danger: #ff5555;
+        }
+
+        *, *::before, *::after { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Courier New', Courier, monospace;
+            text-transform: uppercase;
+            min-height: 100dvh;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 1fr;
+            min-height: 100dvh;
+            flex: 1;
+        }
+
+        @media (min-width: 900px) {
+            .layout { grid-template-columns: 1fr 420px; }
+        }
+
+        /* WORKSPACE (LEFT) */
+        .workspace {
+            padding: 1.5rem;
+            border-right: var(--border);
+            display: flex;
+            flex-direction: column;
+            overflow-y: auto;
+        }
+
+        .header {
+            border-bottom: var(--border);
+            padding-bottom: 1rem;
+            margin-bottom: 1.25rem;
+        }
+
+        .status-line {
+            font-size: 0.75rem;
+            letter-spacing: 1px;
+            opacity: 0.85;
+            margin-bottom: 0.5rem;
+        }
+
+        .tab-bar {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 0.75rem;
+        }
+
+        .tab-btn {
+            background: transparent;
+            color: #fff;
+            border: 1px solid #fff;
+            padding: 0.35rem 0.8rem;
+            font-family: inherit;
+            font-size: 0.75rem;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .tab-btn.active {
+            background: #fff;
+            color: #000;
+        }
+
+        .panel { display: none; }
+        .panel.active { display: block; }
+
+        .form-section {
+            border: 1px solid #333;
+            padding: 1rem;
+            margin-bottom: 1rem;
+            background: #080808;
+        }
+
+        .section-title {
+            font-size: 0.8rem;
+            font-weight: bold;
+            letter-spacing: 1px;
+            margin-bottom: 0.75rem;
+            color: #888;
+            border-bottom: 1px dashed #333;
+            padding-bottom: 0.25rem;
+        }
+
+        .form-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.75rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.25rem;
+        }
+
+        .form-group label {
+            font-size: 0.7rem;
+            opacity: 0.75;
+        }
+
+        input, textarea {
+            background: #000;
+            color: #fff;
+            border: 1px solid #555;
+            padding: 0.5rem;
+            font-family: inherit;
+            font-size: 0.8rem;
+            text-transform: uppercase;
+        }
+
+        input:focus, textarea:focus {
+            outline: none;
+            border-color: #fff;
+            background: #111;
+        }
+
+        .item-add-grid {
+            display: grid;
+            grid-template-columns: 2fr 1fr 1fr auto;
+            gap: 0.5rem;
+            align-items: end;
+        }
+
+        .btn-add {
+            background: #fff;
+            color: #000;
+            border: none;
+            font-family: inherit;
+            font-weight: 900;
+            font-size: 0.8rem;
+            padding: 0.55rem 0.9rem;
+            cursor: pointer;
+        }
+
+        .items-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.8rem;
+            margin-top: 0.75rem;
+        }
+
+        .items-table th, .items-table td {
+            padding: 0.4rem;
+            border-bottom: 1px solid #222;
+            text-align: left;
+        }
+
+        .items-table td:last-child, .items-table th:last-child {
+            text-align: right;
+        }
+
+        .btn-delete {
+            background: transparent;
+            color: var(--danger);
+            border: none;
+            font-family: inherit;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 1rem;
+            padding: 0 0.25rem;
+        }
+
+        /* ARCHIVE TAB */
+        .archive-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .archive-card {
+            border: 1px solid #333;
+            padding: 0.75rem 1rem;
+            background: #080808;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+            transition: background 0.1s, border-color 0.1s;
+        }
+
+        .archive-card:hover {
+            border-color: #fff;
+            background: #141414;
+        }
+
+        /* PRINTER SIDEBAR (RIGHT) */
+        .sidebar {
+            background: #0a0a0a;
+            display: flex;
+            flex-direction: column;
+            padding: 1.5rem;
+            position: relative;
+            border-top: var(--border);
+        }
+
+        @media (min-width: 900px) {
+            .sidebar { border-top: none; }
+        }
+
+        .printer-slot {
+            height: 16px;
+            background: var(--printer-slot);
+            width: 100%;
+            max-width: 340px;
+            margin: 0 auto;
+            border-radius: 4px 4px 0 0;
+            border: 1px solid #333;
+            box-shadow: inset 0 2px 8px #000;
+        }
+
+        .receipt-container {
+            width: 100%;
+            max-width: 340px;
+            margin: 0 auto;
+            position: relative;
+            overflow: hidden;
+            min-height: 460px;
+            background: #050505;
+            border-left: 1px solid #222;
+            border-right: 1px solid #222;
+        }
+
+        .receipt-paper {
+            background: var(--paper);
+            color: var(--paper-text);
+            width: 100%;
+            padding: 1.25rem;
+            min-height: 400px;
+            position: relative;
+            transition: transform 1.2s cubic-bezier(0.25, 1, 0.5, 1);
+            box-shadow: 0 4px 15px rgba(0,0,0,0.8);
+            font-size: 0.8rem;
+            line-height: 1.35;
+        }
+
+        .receipt-paper::after {
+            content: "";
+            position: absolute;
+            bottom: -8px;
+            left: 0;
+            width: 100%;
+            height: 8px;
+            background: linear-gradient(135deg, var(--paper) 4px, transparent 0) 0 4px,
+                        linear-gradient(45deg, var(--paper) 4px, transparent 0) 0 4px;
+            background-size: 8px 8px;
+        }
+
+        .receipt-header {
+            text-align: center;
+            border-bottom: 1px dashed #000;
+            padding-bottom: 0.75rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .receipt-title {
+            font-size: 1.15rem;
+            font-weight: 900;
+            margin-bottom: 0.2rem;
+        }
+
+        .receipt-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.75rem;
+        }
+
+        .receipt-table th {
+            text-align: left;
+            border-bottom: 1px dashed #000;
+            padding-bottom: 0.35rem;
+        }
+
+        .receipt-table td {
+            padding: 0.35rem 0;
+            word-break: break-word;
+        }
+
+        .total-section {
+            border-top: 2px solid #000;
+            margin-top: 1rem;
+            padding-top: 0.5rem;
+        }
+
+        .calc-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.75rem;
+            margin-bottom: 0.25rem;
+        }
+
+        .grand-total {
+            font-size: 1rem;
+            font-weight: 900;
+            border-top: 1px dashed #000;
+            padding-top: 0.4rem;
+            margin-top: 0.4rem;
+        }
+
+        .receipt-footer {
+            text-align: center;
+            border-top: 1px dashed #000;
+            margin-top: 1rem;
+            padding-top: 0.75rem;
+            font-size: 0.7rem;
+            opacity: 0.85;
+            white-space: pre-line;
+        }
+
+        .printing-shake { animation: shake 0.12s infinite; }
+        @keyframes shake {
+            0% { transform: translate(-1px, 1px); }
+            50% { transform: translate(1px, -1px); }
+            100% { transform: translate(-1px, -1px); }
+        }
+
+        .paper-retracted { transform: translateY(-110%); }
+
+        .btn-group {
+            max-width: 340px;
+            width: 100%;
+            margin: 1.25rem auto 0;
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .btn {
+            font-family: inherit;
+            font-weight: 900;
+            cursor: pointer;
+            letter-spacing: 1px;
+            padding: 1rem;
+            border: none;
+            text-transform: uppercase;
+        }
+
+        .btn-print {
+            background: #fff;
+            color: #000;
+            flex: 2;
+        }
+
+        .btn-clear {
+            background: transparent;
+            color: var(--danger);
+            border: 1px solid var(--danger);
+            flex: 1;
+        }
+
+        .btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+        @media print {
+            body { background: #fff; color: #000; overflow: visible; }
+            .workspace, .btn-group, .printer-slot, .tab-bar { display: none !important; }
+            .sidebar { background: #fff; padding: 0; border: none; }
+            .receipt-container { min-height: auto; overflow: visible; border: none; }
+            .receipt-paper { position: static; box-shadow: none; padding: 0; }
+            .receipt-paper::after { display: none; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="layout">
+    <main class="workspace">
+        <div class="header">
+            <div class="status-line" id="status-display">STATUS: INITIALIZING...</div>
+            <h1 style="margin:0; font-size:1.5rem;">RECEIPT MAKER</h1>
+            <div class="tab-bar">
+                <button class="tab-btn active" onclick="switchTab('editor')">EDITOR</button>
+                <button class="tab-btn" onclick="switchTab('archive')">SAVED ARCHIVE</button>
+            </div>
+        </div>
+
+        <!-- TAB 1: EDITOR -->
+        <div class="panel active" id="tab-editor">
+            <div class="form-section">
+                <div class="section-title">STORE & TERMINAL DETAILS</div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>STORE NAME</label>
+                        <input type="text" id="store-name" value="OBJECT MART" oninput="updateReceipt()">
+                    </div>
+                    <div class="form-group">
+                        <label>TERMINAL ID</label>
+                        <input type="text" id="terminal-id" value="TERM #0042-ALPHA" oninput="updateReceipt()">
+                    </div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label>SUBHEADER</label>
+                        <input type="text" id="store-sub" value="GENERAL ELECTRONICS & GOODS" oninput="updateReceipt()">
+                    </div>
+                    <div class="form-group">
+                        <label>TAX RATE (%)</label>
+                        <input type="number" id="tax-rate" value="0.00" step="0.25" min="0" oninput="updateReceipt()">
+                    </div>
+                </div>
+            </div>
+
+            <div class="form-section">
+                <div class="section-title">ADD LINE ITEMS</div>
+                <div class="item-add-grid">
+                    <div class="form-group">
+                        <label>ITEM NAME</label>
+                        <input type="text" id="item-name" placeholder="E.G. POCKET RADIO">
+                    </div>
+                    <div class="form-group">
+                        <label>QTY</label>
+                        <input type="number" id="item-qty" value="1" min="1">
+                    </div>
+                    <div class="form-group">
+                        <label>PRICE ($)</label>
+                        <input type="number" id="item-price" placeholder="19.99" step="0.01" min="0">
+                    </div>
+                    <button class="btn-add" type="button" onclick="addItem()">+ ADD</button>
+                </div>
+
+                <table class="items-table">
+                    <thead>
+                        <tr>
+                            <th>ITEM</th>
+                            <th>QTY</th>
+                            <th>PRICE</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody id="items-tbody"></tbody>
+                </table>
+            </div>
+
+            <div class="form-section">
+                <div class="section-title">FOOTER MESSAGE</div>
+                <textarea id="footer-text" rows="2" style="width:100%" oninput="updateReceipt()">THANK YOU FOR YOUR VISIT.
+ALL SALES FINAL UPON PRINT.</textarea>
+            </div>
+        </div>
+
+        <!-- TAB 2: ARCHIVE -->
+        <div class="panel" id="tab-archive">
+            <div class="status-line" style="margin-bottom:1rem;">STORED TRANSACTIONS (CLOUD & LOCAL):</div>
+            <div class="archive-list" id="archive-container">
+                <p style="opacity:0.5; font-size:0.8rem;">LOADING SAVED RECEIPTS...</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- PRINTER PREVIEW -->
+    <aside class="sidebar">
+        <div class="printer-slot"></div>
+        <div class="receipt-container" id="receipt-area">
+            <div class="receipt-paper" id="paper">
+                <div class="receipt-header">
+                    <div class="receipt-title" id="rcpt-store">OBJECT MART</div>
+                    <div id="rcpt-sub" style="font-size:0.7rem; opacity:0.8;">GENERAL GOODS</div>
+                    <div id="rcpt-term" style="font-size:0.7rem; margin-top:0.25rem;">TERM #0042</div>
+                    <div id="rcpt-ts" style="font-size:0.65rem; margin-top:0.25rem;"></div>
+                </div>
+
+                <div id="receipt-list">
+                    <p style="text-align:center; opacity:0.35; margin-top:3.5rem;">NO ITEMS ADDED</p>
+                </div>
+
+                <div class="total-section" id="calc-box" style="display:none">
+                    <div class="calc-row">
+                        <span>SUBTOTAL</span>
+                        <span id="sub-display">$0.00</span>
+                    </div>
+                    <div class="calc-row" id="tax-row" style="display:none">
+                        <span>TAX</span>
+                        <span id="tax-display">$0.00</span>
+                    </div>
+                    <div class="calc-row grand-total">
+                        <span>TOTAL</span>
+                        <span id="grand-display">$0.00</span>
+                    </div>
+                </div>
+
+                <div class="receipt-footer" id="rcpt-foot"></div>
+            </div>
+        </div>
+
+        <div class="btn-group">
+            <button class="btn btn-clear" id="btn-clear" onclick="clearAll()" disabled>CLEAR</button>
+            <button class="btn btn-print" id="btn-print" onclick="handlePrintAndSave()" disabled>PRINT & SAVE</button>
+        </div>
+    </aside>
+</div>
+
+<script>
+    const DB_URL = 'https://tcmpocajmelmuuasflek.supabase.co';
+    const DB_KEY = 'sb_publishable_HKqESZ8oAqXhyMKR4P8xMw_GhXdBl5S';
+    let db = null;
+
+    if (window.supabase && typeof window.supabase.createClient === 'function') {
+        try {
+            db = window.supabase.createClient(DB_URL, DB_KEY);
+        } catch (e) {
+            console.warn('Supabase client failed:', e);
+        }
+    }
+
+    let items = [];
+
+    function switchTab(tab) {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+
+        if (tab === 'editor') {
+            document.querySelectorAll('.tab-btn')[0].classList.add('active');
+            document.getElementById('tab-editor').classList.add('active');
+        } else {
+            document.querySelectorAll('.tab-btn')[1].classList.add('active');
+            document.getElementById('tab-archive').classList.add('active');
+            loadArchive();
+        }
+    }
+
+    function addItem() {
+        const nameInput = document.getElementById('item-name');
+        const qtyInput = document.getElementById('item-qty');
+        const priceInput = document.getElementById('item-price');
+
+        const label = nameInput.value.trim();
+        const qty = parseInt(qtyInput.value, 10) || 1;
+        const price = parseFloat(priceInput.value) || 0;
+
+        if (!label) {
+            nameInput.focus();
+            return;
+        }
+
+        items.push({ id: Date.now(), label, qty, price });
+        nameInput.value = '';
+        priceInput.value = '';
+        qtyInput.value = '1';
+        nameInput.focus();
+
+        renderItemsTable();
+        updateReceipt();
+    }
+
+    function deleteItem(id) {
+        items = items.filter(it => it.id !== id);
+        renderItemsTable();
+        updateReceipt();
+    }
+
+    function renderItemsTable() {
+        const tbody = document.getElementById('items-tbody');
+        tbody.innerHTML = '';
+        items.forEach(it => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${it.label}</td>
+                <td>x${it.qty}</td>
+                <td>$${(it.qty * it.price).toFixed(2)}</td>
+                <td><button class="btn-delete" onclick="deleteItem(${it.id})">×</button></td>
+            `;
+            tbody.appendChild(tr);
+        });
+    }
+
+    function updateReceipt() {
+        document.getElementById('rcpt-store').innerText = document.getElementById('store-name').value || 'RECEIPT';
+        document.getElementById('rcpt-sub').innerText = document.getElementById('store-sub').value;
+        document.getElementById('rcpt-term').innerText = document.getElementById('terminal-id').value;
+        document.getElementById('rcpt-foot').innerText = document.getElementById('footer-text').value;
+
+        const listContainer = document.getElementById('receipt-list');
+        const calcBox = document.getElementById('calc-box');
+        const printBtn = document.getElementById('btn-print');
+        const clearBtn = document.getElementById('btn-clear');
+
+        if (items.length === 0) {
+            listContainer.innerHTML = '<p style="text-align:center; opacity:0.35; margin-top:3.5rem;">NO ITEMS ADDED</p>';
+            calcBox.style.display = 'none';
+            printBtn.disabled = true;
+            clearBtn.disabled = true;
+            return;
+        }
+
+        let subtotal = 0;
+        let html = '<table class="receipt-table"><tr><th>ITEM</th><th>QTY</th><th style="text-align:right">AMT</th></tr>';
+        items.forEach(it => {
+            const rowTotal = it.qty * it.price;
+            subtotal += rowTotal;
+            html += `<tr><td>${it.label}</td><td>x${it.qty}</td><td style="text-align:right">$${rowTotal.toFixed(2)}</td></tr>`;
+        });
+        html += '</table>';
+        listContainer.innerHTML = html;
+
+        const taxRate = parseFloat(document.getElementById('tax-rate').value) || 0;
+        const taxAmount = (subtotal * taxRate) / 100;
+        const grandTotal = subtotal + taxAmount;
+
+        document.getElementById('sub-display').innerText = `$${subtotal.toFixed(2)}`;
+        if (taxRate > 0) {
+            document.getElementById('tax-row').style.display = 'flex';
+            document.getElementById('tax-display').innerText = `$${taxAmount.toFixed(2)}`;
+        } else {
+            document.getElementById('tax-row').style.display = 'none';
+        }
+        document.getElementById('grand-display').innerText = `$${grandTotal.toFixed(2)}`;
+
+        calcBox.style.display = 'block';
+        printBtn.disabled = false;
+        clearBtn.disabled = false;
+    }
+
+    function clearAll() {
+        items = [];
+        renderItemsTable();
+        updateReceipt();
+    }
+
+    async function recordReceipt(data) {
+        // Save to browser localStorage fallback
+        const local = JSON.parse(localStorage.getItem('om_receipts') || '[]');
+        local.unshift(data);
+        localStorage.setItem('om_receipts', JSON.stringify(local.slice(0, 50)));
+
+        // Save to Supabase
+        if (db) {
+            try {
+                const { error } = await db.from('transactions').insert([data]);
+                if (error) console.warn('Supabase remote write error:', error.message);
+            } catch (err) {
+                console.warn('Network sync issue:', err);
+            }
+        }
+    }
+
+    async function loadArchive() {
+        const container = document.getElementById('archive-container');
+        container.innerHTML = '<p style="opacity:0.5; font-size:0.8rem;">SYNCING ARCHIVE...</p>';
+
+        let list = [];
+
+        if (db) {
+            try {
+                const { data, error } = await db
+                    .from('transactions')
+                    .select('*')
+                    .order('timestamp', { ascending: false })
+                    .limit(20);
+                if (!error && data && data.length > 0) {
+                    list = data;
+                }
+            } catch (err) {
+                console.warn('Could not read from Supabase:', err);
+            }
+        }
+
+        // Fallback to local storage if remote list is empty
+        if (list.length === 0) {
+            list = JSON.parse(localStorage.getItem('om_receipts') || '[]');
+        }
+
+        if (list.length === 0) {
+            container.innerHTML = '<p style="opacity:0.4; font-size:0.8rem;">NO STORED RECEIPTS YET.</p>';
+            return;
+        }
+
+        container.innerHTML = '';
+        list.forEach((entry, idx) => {
+            const card = document.createElement('div');
+            card.className = 'archive-card';
+            const count = Array.isArray(entry.items) ? entry.items.length : 0;
+            const timeStr = entry.timestamp ? new Date(entry.timestamp).toLocaleString() : 'RECENT';
+            card.innerHTML = `
+                <div>
+                    <div style="font-weight:bold; font-size:0.85rem;">${entry.store_id || 'STORE'} - $${Number(entry.total_amount).toFixed(2)}</div>
+                    <div style="font-size:0.7rem; opacity:0.7; margin-top:0.2rem;">${timeStr} | ${count} ITEM(S)</div>
+                </div>
+                <div style="font-size:0.75rem; font-weight:bold;">LOAD &gt;</div>
+            `;
+            card.onclick = () => loadArchivedReceipt(entry);
+            container.appendChild(card);
+        });
+    }
+
+    function loadArchivedReceipt(entry) {
+        if (!entry || !entry.items) return;
+        items = entry.items.map((it, idx) => ({
+            id: Date.now() + idx,
+            label: it.label,
+            qty: it.qty || 1,
+            price: it.price || 0
+        }));
+        renderItemsTable();
+        updateReceipt();
+        switchTab('editor');
+    }
+
+    async function handlePrintAndSave() {
+        const printBtn = document.getElementById('btn-print');
+        const clearBtn = document.getElementById('btn-clear');
+        const paper = document.getElementById('paper');
+        const area = document.getElementById('receipt-area');
+
+        printBtn.disabled = true;
+        clearBtn.disabled = true;
+
+        const subtotal = items.reduce((s, it) => s + (it.qty * it.price), 0);
+        const taxRate = parseFloat(document.getElementById('tax-rate').value) || 0;
+        const total = subtotal + ((subtotal * taxRate) / 100);
+
+        const receiptPayload = {
+            store_id: document.getElementById('terminal-id').value || 'OM-0042',
+            total_amount: Number(total.toFixed(2)),
+            items: items.map(it => ({ label: it.label, qty: it.qty, price: it.price })),
+            timestamp: new Date().toISOString()
+        };
+
+        await recordReceipt(receiptPayload);
+
+        paper.classList.add('paper-retracted');
+        setTimeout(() => {
+            area.classList.add('printing-shake');
+            paper.classList.remove('paper-retracted');
+            setTimeout(() => {
+                area.classList.remove('printing-shake');
+                window.print();
+                printBtn.disabled = false;
+                clearBtn.disabled = false;
+            }, 1200);
+        }, 300);
+    }
+
+    function tick() {
+        const now = new Date();
+        document.getElementById('rcpt-ts').innerText = now.toLocaleString();
+        const mode = db ? 'SUPABASE ONLINE' : 'LOCAL MODE';
+        document.getElementById('status-display').innerText = `SYS: ${mode} | ${now.toLocaleTimeString()}`;
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+        tick();
+        setInterval(tick, 1000);
+        updateReceipt();
+    });
+</script>
+</body>
+</html>
